@@ -102,7 +102,20 @@ function world(p){return {x:W/2+p.x*W/23,y:H*.47+p.z*H/23}}
 /* ---------- الصوت ---------- */
 let actx=null,muted=false,musicTimer=null,musicStep=0;
 try{muted=localStorage.getItem('hem_mute')==='1'}catch(e){}
-function unlockAudio(){try{if(!actx){const AC=window.AudioContext||window.webkitAudioContext;if(AC)actx=new AC()}if(actx&&actx.state==='suspended')actx.resume()}catch(e){}}
+function unlockAudio(){
+  try{
+    if(!actx||actx.state==='closed'){
+      const AC=window.AudioContext||window.webkitAudioContext;
+      if(AC){actx=new AC();actx.onstatechange=()=>{if(actx&&actx.state!=='running'&&actx.state!=='closed'){try{actx.resume()}catch(e){}}}}
+    }
+    if(actx&&actx.state!=='running')actx.resume();
+  }catch(e){}
+}
+function refreshAudio(){ // iOS بيبوّظ سياق الصوت بعد تشغيل المايك، فبنعمله من جديد
+  try{if(actx){const old=actx;actx=null;if(old.close)old.close()}}catch(e){}
+  unlockAudio();
+}
+setInterval(()=>{if(actx&&actx.state!=='running'&&actx.state!=='closed'){try{actx.resume()}catch(e){}}},1500);
 function tone(f,dur,type,vol,delay,f2){
   if(!actx||muted)return;
   try{
@@ -150,24 +163,29 @@ function startMusic(){
 function setMuteIcon(){$('snd').textContent=muted?'🔇':'🔊'}
 $('snd').addEventListener('click',()=>{unlockAudio();muted=!muted;try{localStorage.setItem('hem_mute',muted?'1':'0')}catch(e){}setMuteIcon()});
 document.addEventListener('pointerdown',unlockAudio,{passive:true});
+document.addEventListener('touchend',unlockAudio,{passive:true});
+document.addEventListener('click',unlockAudio,{passive:true});
 setMuteIcon();
 
 
 /* ---------- المكالمة الصوتية ---------- */
 let micStream=null,micOn=false,outCall=null,inAudio=null,pendingAudio=[];
 function updateMicUi(){
-  const b=$('mic');b.textContent=(micStream&&!micOn)?'🔇':'🎤';
-  b.classList.toggle('live',!!micStream&&micOn);
+  const b=$('mic');b.textContent='🎤';
+  b.classList.toggle('live',!!micStream);
 }
 function playRemote(stream){
   try{if(inAudio)inAudio.srcObject=null}catch(e){}
   const a=document.createElement('audio');
-  a.srcObject=stream;a.autoplay=true;a.setAttribute('playsinline','');a.style.display='none';
+  a.srcObject=stream;a.autoplay=true;a.volume=1;a.muted=false;a.setAttribute('playsinline','');a.style.display='none';
   inAudio=a;
   try{(document.body||document.documentElement).appendChild(a)}catch(e){}
-  try{const pr=a.play();if(pr&&pr.catch)pr.catch(()=>{pendingAudio.push(a)})}catch(e){pendingAudio.push(a)}
+  try{const pr=a.play();if(pr&&pr.catch)pr.catch(()=>{pendingAudio.push(a);flash('اضغط على الشاشة مرة عشان تسمع صوت الطرف التاني 🔊')})}catch(e){pendingAudio.push(a)}
 }
-document.addEventListener('pointerdown',()=>{while(pendingAudio.length){const a=pendingAudio.pop();try{a.play()}catch(e){}}},{passive:true});
+document.addEventListener('pointerdown',()=>{
+  while(pendingAudio.length){const a=pendingAudio.pop();try{a.play()}catch(e){}}
+  if(inAudio&&inAudio.paused){try{inAudio.play()}catch(e){}}
+},{passive:true});
 function onCall(call){
   call.answer();
   call.on('stream',playRemote);
@@ -181,18 +199,20 @@ function startCall(){
 function flash(txt){setNet(txt);setTimeout(()=>setNet(''),3500)}
 async function toggleMic(){
   unlockAudio();
-  if(!conn||!conn.open){flash('اتصل بالغرفة الأول وبعدين شغّل المايك');return}
-  if(!micStream){
-    try{
-      micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
-    }catch(e){flash('المايك مش متاح — اسمح للمتصفح باستخدام المايك');return}
-    micOn=true;startCall();flash('🎤 المايك شغال — الأحسن تستخدموا سماعات');
-  }else{
-    micOn=!micOn;
-    micStream.getAudioTracks().forEach(t=>{t.enabled=micOn});
-    flash(micOn?'🎤 المايك شغال':'🔇 كتمت المايك');
+  if(micStream){ // تقفيل المايك بالكامل (بيرجّع صوت اللعبة على iPhone)
+    try{micStream.getTracks().forEach(t=>t.stop())}catch(e){}
+    try{if(outCall)outCall.close()}catch(e){}
+    micStream=null;outCall=null;micOn=false;updateMicUi();
+    setTimeout(refreshAudio,200);
+    flash('🎤 المايك اتقفل');return;
   }
-  updateMicUi();
+  if(!conn||!conn.open){flash('اتصل بالغرفة الأول وبعدين شغّل المايك');return}
+  try{
+    micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+  }catch(e){flash('المايك مش متاح — اسمح للمتصفح باستخدام المايك');return}
+  micOn=true;updateMicUi();startCall();
+  refreshAudio();setTimeout(refreshAudio,600);
+  flash('🎤 المايك شغال — الأحسن تستخدموا سماعات');
 }
 $('mic').addEventListener('click',toggleMic);
 updateMicUi();
