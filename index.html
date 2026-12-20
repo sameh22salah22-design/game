@@ -507,32 +507,50 @@ function netMissing(){
 }
 function destroyPeer(){try{if(outCall)outCall.close()}catch(e){}try{if(conn)conn.close()}catch(e){}try{if(peer)peer.destroy()}catch(e){}conn=null;peer=null;guestConnected=false}
 
+let hostOpened=false,hostTries=0;
 function hostRoom(){
   if(netMissing())return;
   destroyPeer();
-  role='host';roomCode=makeCode();$('you').textContent='🎮 أنت سامح';
+  role='host';roomCode=makeCode();hostOpened=false;hostTries=0;$('you').textContent='🎮 أنت سامح';
   ui('بيجهّز الغرفة…','ثانية واحدة…');
-  peer=new Peer('hem-'+roomCode,PEER_OPTS);
-  peer.on('open',()=>{
+  openHostPeer();
+}
+function keepSignaling(pr){ // بيفضل يحاول يرجّع الاتصال بسيرفر الغرف لحد ما ينجح
+  if(peer!==pr||pr.destroyed)return;
+  try{pr.reconnect()}catch(e){}
+  setTimeout(()=>{if(peer===pr&&!pr.destroyed&&pr.disconnected)keepSignaling(pr)},3000);
+}
+function openHostPeer(){
+  if(role!=='host')return;
+  try{if(peer&&!peer.destroyed)peer.destroy()}catch(e){}
+  const pr=new Peer('hem-'+roomCode,PEER_OPTS);peer=pr;
+  pr.on('open',()=>{
+    hostTries=0;hostOpened=true;
     hostLink=location.href.split('#')[0]+'#'+roomCode;
-    showHostWaiting();
+    if(!(conn&&conn.open)&&!running)showHostWaiting();
   });
-  peer.on('connection',c=>{
+  pr.on('connection',c=>{
     if(conn&&conn!==c){try{conn.close()}catch(e){}}
     conn=c;wireConn(c);
   });
-  peer.on('call',onCall);
-  peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
-  peer.on('error',e=>{
-    if(e.type==='unavailable-id'){hostRoom();return}
+  pr.on('call',onCall);
+  pr.on('disconnected',()=>keepSignaling(pr));
+  pr.on('close',()=>{if(peer===pr&&role==='host')setTimeout(openHostPeer,1500)});
+  pr.on('error',e=>{
+    if(peer!==pr)return;
     if(e.type==='peer-unavailable')return;
+    if(e.type==='unavailable-id'){
+      if(!hostOpened){hostRoom();return}
+      if(hostTries++<10){setTimeout(openHostPeer,2000);return}
+    }
+    if(['network','server-error','socket-error','socket-closed'].indexOf(e.type)>=0&&hostTries++<10){setTimeout(()=>keepSignaling(pr),2000);return}
     ui('حصلت مشكلة 😕','مقدرتش أجهّز الغرفة ('+e.type+'). اتأكد من النت وجرب تاني.',[{text:'🔄 حاول تاني',fn:hostRoom}]);
   });
 }
 function showHostWaiting(){
   ui('الغرفة جاهزة ✅','ابعت اللينك ده لنورا وخليها تفتحه:',
     [{text:'📤 ابعت اللينك',fn:shareLink},{text:'📋 انسخ اللينك',alt:true,fn:copyLink}],
-    {link:hostLink,note:'مستني نورا تدخل… سيب الصفحة دي مفتوحة ومتقفلش الشاشة.'});
+    {link:hostLink,note:'مستني نورا تدخل… بعد ما تبعت اللينك ارجع للصفحة دي بسرعة وسيبها مفتوحة.'});
 }
 function showHostReady(){
   const btns=[{text:'▶️ ابدأ اللعب',fn:startGame}];
@@ -548,7 +566,8 @@ async function copyLink(){
   catch(e){$('note').textContent='اضغط مطولًا على اللينك فوق وانسخه'}
 }
 
-function joinRoom(code){
+function joinRoom(code,attempt){
+  attempt=attempt||0;
   if(netMissing())return;
   destroyPeer();
   role='guest';roomCode=code;$('joy').classList.add('noura');$('you').textContent='🎀 أنت نورا';
@@ -565,6 +584,10 @@ function joinRoom(code){
   peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
   peer.on('error',e=>{
     clearTimeout(giveUp);
+    if(e.type==='peer-unavailable'&&attempt<6){
+      ui('بحاول أوصل لسامح…','سامح لسه مش جاهز، بحاول تاني ('+(attempt+1)+'/6) 📡');
+      setTimeout(()=>joinRoom(code,attempt+1),3000);return;
+    }
     if(e.type==='peer-unavailable')ui('الغرفة مش موجودة 🤔','اطلب من سامح يعمل غرفة جديدة ويبعتلك اللينك تاني.',[{text:'🔄 جرب تاني',fn:()=>joinRoom(code)}]);
     else ui('حصلت مشكلة 😕','الاتصال فشل ('+e.type+').',[{text:'🔄 جرب تاني',fn:()=>joinRoom(code)}]);
   });
@@ -677,7 +700,10 @@ function requestWake(){try{if(navigator.wakeLock)navigator.wakeLock.request('scr
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState!=='visible')return;
   if(running)requestWake();
-  try{if(peer&&peer.disconnected&&!peer.destroyed)peer.reconnect()}catch(e){}
+  try{
+    if(role==='host'&&peer){if(peer.destroyed)openHostPeer();else if(peer.disconnected)keepSignaling(peer)}
+    else if(peer&&peer.disconnected&&!peer.destroyed)peer.reconnect();
+  }catch(e){}
 });
 
 /* ---------- عصا التحكم ---------- */
