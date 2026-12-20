@@ -34,14 +34,16 @@ h1{margin:0;color:#ffdc70;font-size:29px}p{line-height:1.8;color:#f0f4f3}
 #powerStatus{position:absolute;z-index:5;top:34%;left:50%;transform:translate(-50%,-50%);max-width:92vw;text-align:center;color:#fff;background:linear-gradient(135deg,rgba(16,44,43,.62),rgba(16,44,43,.42));border:1px solid rgba(255,255,255,.3);border-radius:17px;padding:8px 14px;font-size:15px;font-weight:850;text-shadow:0 1px 3px rgba(0,0,0,.45);opacity:0;pointer-events:none}
 #powerStatus.big{font-size:clamp(20px,5vw,30px);padding:14px 22px;background:rgba(18,45,31,.88);border:2px solid rgba(255,255,255,.8);white-space:normal}
 #net{position:absolute;z-index:3;top:calc(64px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);background:#102c2bd0;color:#fff;border-radius:14px;padding:4px 10px;font-size:11px;pointer-events:none;display:none}
-#snd{position:absolute;z-index:6;right:12px;bottom:calc(40px + env(safe-area-inset-bottom,0px));width:46px;height:46px;border-radius:50%;border:2px solid #ffffffb0;background:#143347df;color:#fff;font-size:20px;padding:0;touch-action:manipulation}
+#snd{position:absolute;z-index:11;right:12px;bottom:calc(40px + env(safe-area-inset-bottom,0px));width:46px;height:46px;border-radius:50%;border:2px solid #ffffffb0;background:#143347df;color:#fff;font-size:20px;padding:0;touch-action:manipulation}
+#mic{position:absolute;z-index:11;right:12px;bottom:calc(96px + env(safe-area-inset-bottom,0px));width:46px;height:46px;border-radius:50%;border:2px solid #ffffffb0;background:#143347df;color:#fff;font-size:20px;padding:0;touch-action:manipulation;opacity:.75}
+#mic.live{border-color:#5dff8a;box-shadow:0 0 14px #5dff8a;opacity:1}
 #evt{position:absolute;z-index:3;top:calc(64px + env(safe-area-inset-top,0px));right:8px;background:#7a3b00e0;color:#ffe9a6;border:2px solid #ffdc70;border-radius:14px;padding:4px 10px;font-size:13px;font-weight:800;pointer-events:none;display:none}
 </style>
 </head>
 <body>
 <canvas id="game"></canvas>
 <div id="hud"><div class="box">سامح: <b id="s">0</b> جنيه<br>نورا: <b id="n">0</b> جنيه</div><div class="box" id="timerBox">الوقت: <b id="t">60</b><br>المتبقي: <b id="left">0</b></div></div>
-<div id="net"></div><div id="evt"></div><button id="snd" type="button">🔊</button>
+<div id="net"></div><div id="evt"></div><button id="snd" type="button">🔊</button><button id="mic" type="button">🎤</button>
 <div id="joy"><span id="you"></span><div id="knob"></div></div>
 <div id="powerStatus"></div>
 <div id="overlay"><div class="card">
@@ -149,6 +151,51 @@ function setMuteIcon(){$('snd').textContent=muted?'🔇':'🔊'}
 $('snd').addEventListener('click',()=>{unlockAudio();muted=!muted;try{localStorage.setItem('hem_mute',muted?'1':'0')}catch(e){}setMuteIcon()});
 document.addEventListener('pointerdown',unlockAudio,{passive:true});
 setMuteIcon();
+
+
+/* ---------- المكالمة الصوتية ---------- */
+let micStream=null,micOn=false,outCall=null,inAudio=null,pendingAudio=[];
+function updateMicUi(){
+  const b=$('mic');b.textContent=(micStream&&!micOn)?'🔇':'🎤';
+  b.classList.toggle('live',!!micStream&&micOn);
+}
+function playRemote(stream){
+  try{if(inAudio)inAudio.srcObject=null}catch(e){}
+  const a=document.createElement('audio');
+  a.srcObject=stream;a.autoplay=true;a.setAttribute('playsinline','');a.style.display='none';
+  inAudio=a;
+  try{(document.body||document.documentElement).appendChild(a)}catch(e){}
+  try{const pr=a.play();if(pr&&pr.catch)pr.catch(()=>{pendingAudio.push(a)})}catch(e){pendingAudio.push(a)}
+}
+document.addEventListener('pointerdown',()=>{while(pendingAudio.length){const a=pendingAudio.pop();try{a.play()}catch(e){}}},{passive:true});
+function onCall(call){
+  call.answer();
+  call.on('stream',playRemote);
+  call.on('error',()=>{});
+}
+function startCall(){
+  if(!peer||!conn||!conn.open||!micStream)return;
+  try{if(outCall)outCall.close()}catch(e){}
+  try{outCall=peer.call(conn.peer,micStream)}catch(e){}
+}
+function flash(txt){setNet(txt);setTimeout(()=>setNet(''),3500)}
+async function toggleMic(){
+  unlockAudio();
+  if(!conn||!conn.open){flash('اتصل بالغرفة الأول وبعدين شغّل المايك');return}
+  if(!micStream){
+    try{
+      micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+    }catch(e){flash('المايك مش متاح — اسمح للمتصفح باستخدام المايك');return}
+    micOn=true;startCall();flash('🎤 المايك شغال — الأحسن تستخدموا سماعات');
+  }else{
+    micOn=!micOn;
+    micStream.getAudioTracks().forEach(t=>{t.enabled=micOn});
+    flash(micOn?'🎤 المايك شغال':'🔇 كتمت المايك');
+  }
+  updateMicUi();
+}
+$('mic').addEventListener('click',toggleMic);
+updateMicUi();
 
 /* ---------- عداد الانتصارات ---------- */
 let wins={s:0,n:0,d:0};
@@ -438,7 +485,7 @@ function netMissing(){
   ui('مفيش اتصال بالإنترنت؟ 😕','مكتبة الاتصال ما اتحملتش. اتأكد من النت وجرب تاني.',[{text:'🔄 جرب تاني',fn:()=>location.reload()}]);
   return true;
 }
-function destroyPeer(){try{if(conn)conn.close()}catch(e){}try{if(peer)peer.destroy()}catch(e){}conn=null;peer=null;guestConnected=false}
+function destroyPeer(){try{if(outCall)outCall.close()}catch(e){}try{if(conn)conn.close()}catch(e){}try{if(peer)peer.destroy()}catch(e){}conn=null;peer=null;guestConnected=false}
 
 function hostRoom(){
   if(netMissing())return;
@@ -454,6 +501,7 @@ function hostRoom(){
     if(conn&&conn!==c){try{conn.close()}catch(e){}}
     conn=c;wireConn(c);
   });
+  peer.on('call',onCall);
   peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
   peer.on('error',e=>{
     if(e.type==='unavailable-id'){hostRoom();return}
@@ -489,6 +537,7 @@ function joinRoom(code){
     if(!guestConnected)ui('مقدرتش أوصل لسامح 😕','اتأكد إن سامح فاتح الغرفة ولسه مستني، وإن النت شغال عندك.',[{text:'🔄 جرب تاني',fn:()=>joinRoom(code)},{text:'⬅️ رجوع',alt:true,fn:()=>{history.replaceState(null,'',location.pathname);destroyPeer();menu()}}]);
   },20000);
   peer=new Peer(undefined,PEER_OPTS);
+  peer.on('call',onCall);
   peer.on('open',()=>{
     conn=peer.connect('hem-'+code,{reliable:true,serialization:'json'});
     wireConn(conn);
@@ -505,6 +554,7 @@ function wireConn(c){
   const onOpen=()=>{
     if(c!==conn)return;
     guestConnected=true;setNet('');
+    if(micStream)startCall();
     if(role==='host'){
       if(running){send({t:'start'})}else showHostReady();
     }else{
