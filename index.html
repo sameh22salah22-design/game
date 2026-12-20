@@ -83,7 +83,8 @@ const ROUND=60;
 const PEER_OPTS={debug:0,config:{iceServers:[
   {urls:'stun:stun.l.google.com:19302'},
   {urls:'stun:stun1.l.google.com:19302'},
-  {urls:'stun:global.stun.twilio.com:3478'}
+  {urls:'stun:global.stun.twilio.com:3478'},
+  {urls:['turn:openrelay.metered.ca:80','turn:openrelay.metered.ca:443','turn:openrelay.metered.ca:443?transport=tcp','turns:openrelay.metered.ca:443?transport=tcp'],username:'openrelayproject',credential:'openrelayproject'}
 ]}};
 let role=null,peer=null,conn=null,roomCode='',hostLink='',guestConnected=false;
 let running=false,elapsed=0,last=0,lastTenAnnounced=false,sendAcc=0;
@@ -572,12 +573,14 @@ function joinRoom(code,attempt){
   destroyPeer();
   role='guest';roomCode=code;$('joy').classList.add('noura');$('you').textContent='🎀 أنت نورا';
   ui('بيتصل بسامح…','ثانية واحدة… 📡');
+  let stage='signal';
   const giveUp=setTimeout(()=>{
-    if(!guestConnected)ui('مقدرتش أوصل لسامح 😕','اتأكد إن سامح فاتح الغرفة ولسه مستني، وإن النت شغال عندك.',[{text:'🔄 جرب تاني',fn:()=>joinRoom(code)},{text:'⬅️ رجوع',alt:true,fn:()=>{history.replaceState(null,'',location.pathname);destroyPeer();menu()}}]);
-  },20000);
+    if(!guestConnected)ui(stage==='signal'?'مش قادر أوصل لسيرفر الغرف 😕':'وصلت للسيرفر بس مقدرتش أتصل بسامح 😕',stage==='signal'?'النت عندك ممكن بيمنع الاتصال. جرّب تبدّل بين الواي فاي وباقة الموبايل.':'الشبكتين مش قادرين يتصلوا ببعض. جرّب تبدّل الشبكة عندك (واي فاي أو باقة الموبايل) وسامح كمان لو ينفع، وتأكد إن سامح لسه فاتح الصفحة.',[{text:'🔄 جرب تاني',fn:()=>joinRoom(code)},{text:'⬅️ رجوع',alt:true,fn:()=>{history.replaceState(null,'',location.pathname);destroyPeer();menu()}}]);
+  },15000);
   peer=new Peer(undefined,PEER_OPTS);
   peer.on('call',onCall);
   peer.on('open',()=>{
+    stage='link';
     conn=peer.connect('hem-'+code,{reliable:true,serialization:'json'});
     wireConn(conn);
   });
