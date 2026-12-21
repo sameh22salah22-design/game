@@ -38,6 +38,16 @@ h1{margin:0;color:#ffdc70;font-size:29px}p{line-height:1.8;color:#f0f4f3}
 #mic{position:absolute;z-index:11;right:12px;bottom:calc(96px + env(safe-area-inset-bottom,0px));width:46px;height:46px;border-radius:50%;border:2px solid #ffffffb0;background:#143347df;color:#fff;font-size:20px;padding:0;touch-action:manipulation;opacity:.75}
 #mic.live{border-color:#5dff8a;box-shadow:0 0 14px #5dff8a;opacity:1}
 #evt{position:absolute;z-index:3;top:calc(64px + env(safe-area-inset-top,0px));right:8px;background:#7a3b00e0;color:#ffe9a6;border:2px solid #ffdc70;border-radius:14px;padding:4px 10px;font-size:13px;font-weight:800;pointer-events:none;display:none}
+#confetti{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.conf{position:absolute;top:-30px;font-size:22px;animation:confFall linear infinite}
+@keyframes confFall{to{transform:translateY(115vh) rotate(360deg)}}
+.stage{display:flex;justify-content:center;align-items:flex-end;gap:14px;margin:6px 0 4px;min-height:150px}
+.who{text-align:center;max-width:46%}
+.who img{height:125px;display:block;margin:0 auto;transform-origin:bottom center}
+.who.win img{animation:dance .45s ease-in-out infinite alternate}
+.who.lose img{filter:grayscale(.55);transform:rotate(-9deg) translateY(5px)}
+@keyframes dance{from{transform:rotate(-11deg) translateY(0)}to{transform:rotate(11deg) translateY(-14px)}}
+.bubble{background:#fff;color:#222;border-radius:12px;padding:3px 9px;font-size:12px;font-weight:800;margin-bottom:6px;display:inline-block}
 </style>
 </head>
 <body>
@@ -46,7 +56,7 @@ h1{margin:0;color:#ffdc70;font-size:29px}p{line-height:1.8;color:#f0f4f3}
 <div id="net"></div><div id="evt"></div><button id="snd" type="button">🔊</button><button id="mic" type="button">🎤</button>
 <div id="joy"><span id="you"></span><div id="knob"></div></div>
 <div id="powerStatus"></div>
-<div id="overlay"><div class="card">
+<div id="overlay"><div id="confetti"></div><div class="card">
 <h1 id="title">حرب المليون 💰</h1>
 <p id="desc"></p>
 <div id="linkBox"></div>
@@ -138,6 +148,10 @@ function playSfx(k){
     case 'speed':tone(380,.3,'square',.07,0,1500);break;
     case 'magnet':tone(180,.28,'triangle',.12,0,900);tone(180,.28,'triangle',.12,.3,900);break;
     case 'kiss':tone(1300,.14,'sine',.12,0,650);tone(900,.2,'sine',.12,.14,1500);break;
+    case 'lift':arp([392,523,659,784,1047,784],.1,'triangle',.13,.2);break;
+    case 'banana':tone(900,.45,'sawtooth',.09,0,120);break;
+    case 'potion':tone(250,.35,'sine',.12,0,900);tone(900,.2,'triangle',.1,.35,500);break;
+    case 'heart':arp([659,784,988,1319],.12,'sine',.15,.3);break;
     case 'tick':tone(880,.06,'square',.06);break;
     case 'event':arp([392,523,392,659,784],.09,'square',.07,.14);break;
     case 'start':arp([523,659,784,1047],.1,'triangle',.14,.2);break;
@@ -253,6 +267,42 @@ function startEvent(){
   showPower(msg,true);sound('event',2);hud();
 }
 
+
+/* ---------- إضافات مضحكة ورومانسية ---------- */
+const LOSS=['يا خسارة! 😭','ده كان ليا! 😤','لااا 😱','ظلم! 😭','مين عمل كده؟! 😡','يا ساتر! 🙈'];
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+let bubbles=[],liftAnimStart=0,heartDone=false,heartAt=22;
+function fxHost(p,now){return (p.slowUntil>now?1:0)+(p.speedUntil>now?2:0)+(p.slipUntil>now?4:0)+(p.sizeUntil>now?(p.sizeMode==='giant'?8:16):0)}
+function sizeScale(fx){return fx&8?1.5:fx&16?.65:1}
+function fxNow(p){return role==='guest'?(p.fx||0):fxHost(p,performance.now())}
+function addBubble(w,text){bubbles=bubbles.filter(b=>b.w!==w);bubbles.push({w,text,until:performance.now()+1900})}
+function say(p,text){const w=p===player?0:1;addBubble(w,text);send({t:'say',w,x:text})}
+function doLift(now){
+  rival.x=player.x+1.1;rival.z=player.z;
+  liftAnimStart=now;kissUntil=now+3000;kissCooldownUntil=now+4600;
+  player.score+=300;rival.score+=300;
+  $('powerStatus').style.opacity=0;statusUntil=0;
+  showPower('🤗 سامح شال نورا ولف بيها! +300 لكل واحد',true);
+  sound('lift',2);send({t:'lift'});
+}
+function spawnHeart(){
+  const pos=findCoinSpot(2.4);
+  coins.push({x:pos.x,z:pos.z,value:0,alive:true,phase:0,type:'heart',expireAt:elapsed+16});
+  showPower('💖 ظهر قلب مشترك! لازم الاتنين يلمسوه مع بعض',true);sound('heart',2);hud();
+}
+function stageHTML(s,n){
+  const sImg='<img alt="" src="'+avatarSameh.src+'">',nImg='<img alt="" src="'+avatarNoura.src+'">';
+  const WIN=['أنا البطل! 🏆','تسلم إيدي 😎','ولا أسهل! 💃'],LOSE=['ظلم! 😭','عايز إعادة! 😤','ده انت غشاش! 😠','هاخد تاري! 😈'];
+  const box=(img,cls,txt)=>'<div class="who '+cls+'"><span class="bubble">'+txt+'</span>'+img+'</div>';
+  if(s===n)return '<div class="stage">'+box(sImg,'win','تعادل بطولي! 🤝')+box(nImg,'win','يا سلام! 💕')+'</div>';
+  return '<div class="stage">'+box(sImg,s>n?'win':'lose',s>n?pick(WIN):pick(LOSE))+box(nImg,n>s?'win':'lose',n>s?pick(WIN):pick(LOSE))+'</div>';
+}
+function confetti(){
+  const em=['🎉','🎊','💰','✨','💕','🪙'];let h='';
+  for(let i=0;i<34;i++)h+='<span class="conf" style="left:'+Math.round(Math.random()*96)+'%;animation-duration:'+(2.5+Math.random()*3).toFixed(1)+'s;animation-delay:-'+(Math.random()*4).toFixed(1)+'s">'+pick(em)+'</span>';
+  $('confetti').innerHTML=h;
+}
+
 /* ---------- الفلوس ---------- */
 function findCoinSpot(minGap=1.9){
   for(let attempt=0;attempt<100;attempt++){
@@ -269,7 +319,7 @@ function spawn(){
   for(let i=0;i<3;i++){const pos=findCoinSpot(2.1);coins.push({x:pos.x,z:pos.z,value:600,chest:true,alive:true,phase:0})}
 }
 function spawnSpecial(){
-  let pool=['chest','trap','speed','gold','wallet'];if(magnetSpawned<4)pool.push('magnet');
+  let pool=['chest','trap','speed','gold','wallet','banana','banana','potion'];if(magnetSpawned<4)pool.push('magnet');
   const type=pool[Math.floor(Math.random()*pool.length)],pos=findCoinSpot(2.2);
   if(type==='magnet')magnetSpawned++;
   coins.push({x:pos.x,z:pos.z,value:type==='gold'?2000:type==='wallet'?1000:0,alive:true,phase:Math.random()*7,type,chest:type==='chest'});
@@ -279,12 +329,13 @@ function reset(){
   roundToken++;magnetPull=null;refillPausedUntil=0;elapsed=0;lastTenAnnounced=false;
   $('timerBox').classList.remove('urgent');
   evType=null;evUntil=0;nextEventAt=14;lastEvent='';lastTick=99;setEvt(0);
+  bubbles=[];liftAnimStart=0;heartDone=false;heartAt=20+Math.random()*8;
   nextSpecialAt=8;magnetSpawned=0;kissUntil=0;kissCooldownUntil=0;kissMessage='';kissAnimStart=0;kissMessageShown=false;
   $('powerStatus').style.opacity=0;
   lastInputS=performance.now();lastInputN=performance.now();
   joy.x=joy.y=0;joyN.x=joyN.y=0;
-  player.x=player.tx=-2;player.z=player.tz=0;player.score=0;player.slowUntil=0;player.speedUntil=0;player.fx=0;
-  rival.x=rival.tx=2;rival.z=rival.tz=0;rival.score=0;rival.slowUntil=0;rival.speedUntil=0;rival.fx=0;
+  player.x=player.tx=-2;player.z=player.tz=0;player.score=0;player.slowUntil=0;player.speedUntil=0;player.slipUntil=0;player.sizeUntil=0;player.fx=0;
+  rival.x=rival.tx=2;rival.z=rival.tz=0;rival.score=0;rival.slowUntil=0;rival.speedUntil=0;rival.slipUntil=0;rival.sizeUntil=0;rival.fx=0;
   spawn();hud();
 }
 function hud(){
@@ -303,9 +354,11 @@ function showPower(msg,kiss,fromNet){
 /* ---------- الحركة ---------- */
 function move(p,dx,dz,speed,dt){
   const now=performance.now();
+  if(p.slipUntil>now)return;
   if(p.slowUntil>now)speed*=.48;
   if(p.speedUntil>now)speed*=1.8;
   if(evType==='fast')speed*=1.5;
+  if(p.sizeUntil>now)speed*=(p.sizeMode==='giant'?.9:1.35);
   const len=Math.hypot(dx,dz);
   if(len>.08){dx/=Math.max(1,len);dz/=Math.max(1,len);p.x+=dx*speed*dt;p.z+=dz*speed*dt}
   const r=Math.hypot(p.x,p.z);
@@ -355,25 +408,35 @@ function updateMagnet(dt,now){
 
 /* ---------- جمع الفلوس ---------- */
 function collect(p){
-  const now=performance.now(),isNoura=p===rival,bodyH=figH(),bodyW=bodyH*(isNoura?.36:.34),pp=world(p);
-  const coinW=34,coinH=14,pad=9;
+  const now=performance.now(),isNoura=p===rival,sc=sizeScale(fxHost(p,now)),bodyH=figH()*sc,bodyW=bodyH*(isNoura?.36:.34),pp=world(p);
+  const coinW=34*(sc>1?1.5:sc<1?.8:1),coinH=14,pad=9;
   coins.forEach(c=>{
     if(!c.alive)return;
     const cp=world(c);
     const touches=Math.abs(cp.x-pp.x)<=bodyW/2+coinW+pad && cp.y>=pp.y-bodyH-coinH-pad && cp.y<=pp.y+coinH+pad;
     if(!touches)return;
+    if(c.type==='heart'){
+      c.t=c.t||{s:0,n:0};c.t[p===player?'s':'n']=now;
+      if(c.t.s&&c.t.n&&Math.abs(c.t.s-c.t.n)<900){
+        c.alive=false;player.score+=500;rival.score+=500;
+        showPower('💖 اتعاونتوا! +500 لكل واحد',true);sound('heart',2);
+      }else if(now-(c.hint||0)>3000){c.hint=now;showPower('💖 استنوا التانية تلمس القلب معاك!')}
+      return;
+    }
     c.alive=false;
     const sk=(c.chest||c.type==='chest')?'chest':(c.type||'coin');
-    sound(['chest','gold','magnet','speed','wallet','trap'].includes(sk)?sk:'coin',sk==='coin'||sk==='bill'?(p===player?0:1):2);
+    sound(['chest','gold','magnet','speed','wallet','trap','banana','potion'].includes(sk)?sk:'coin',sk==='coin'||sk==='bill'?(p===player?0:1):2);
     let value=c.value||0,msg='';
     if(c.chest||c.type==='chest'){value=[400,600,800,1000,1400][Math.floor(Math.random()*5)];msg='🎁 صندوق الحظ: +'+value+' جنيه'}
-    else if(c.type==='gold'){value=2000;msg='🌟 الورقة الذهبية +2000 جنيه'}
+    else if(c.type==='gold'){value=2000;msg='🌟 الورقة الذهبية +2000 جنيه';if(Math.random()<.5)say(p,'غنيت! 🤑')}
     else if(c.type==='magnet'){activateMagnet(p,now);msg='🧲 جذب كل الفلوس لمدة 3 ثوانٍ'}
     else if(c.type==='speed'){p.speedUntil=now+3000;msg='⚡ سرعة خارقة لمدة 3 ثوانٍ'}
     else if(c.type==='wallet'){value=1000;msg='👛 محفظة مليانة! +1000 جنيه'}
-    else if(c.type==='trap'){const other=p===player?rival:player;other.slowUntil=now+3500;msg='🪤 فخ! المنافس بطيء لمدة 3.5 ثانية'}
+    else if(c.type==='trap'){const other=p===player?rival:player;other.slowUntil=now+3500;msg='🪤 فخ! المنافس بطيء لمدة 3.5 ثانية';say(other,'الحقني! 🐌')}
+    else if(c.type==='banana'){p.slipUntil=now+1500;value=-150;msg='🍌 داس على قشرة موز واتزحلق! -150';say(p,pick(LOSS))}
+    else if(c.type==='potion'){p.sizeMode=Math.random()<.5?'giant':'tiny';p.sizeUntil=now+7000;msg=p.sizeMode==='giant'?'🧪 بقى عملاق لمدة 7 ثواني!':'🧪 بقى صغير وسريع لمدة 7 ثواني!'}
     else{value=c.value||200;msg=''}
-    p.score+=value*(evType==='double'?2:1);
+    p.score+=value*(value>0&&evType==='double'?2:1);
     if(msg){const taker=p===player?'سامح':'نورا';showPower(taker+': '+msg)}
     if((!c.type||c.type==='bill'||c.chest||c.type==='chest'||c.type==='gold')&&!c.magnetTarget&&now>=refillPausedUntil){
       const token=roundToken;
@@ -392,9 +455,11 @@ function checkHeadKiss(now){
   const a=world(player),b=world(rival),h=figH();
   // لما سامح ونورا يبقوا قريبين جدًا من بعض (راس لراس)
   if(Math.hypot(a.x-b.x,(a.y-b.y)*1.6)>Math.max(26,h*.2))return;
+  if(Math.random()<.4){doLift(now);return}
   const nouraInitiated=lastInputN>lastInputS;
   if(nouraInitiated){player.score-=2400;rival.score+=2400;kissMessage='نورا قبلت سامح وسرقت منه 2400 جنيه 💋'}
   else{player.score-=200;rival.score+=200;kissMessage='سامح قبل نورا — غرامة 200 جنيه لنورا 💋'}
+  say(player,pick(LOSS));
   kissUntil=now+3000;kissCooldownUntil=now+4300;
   kissAnimStart=now;kissMessageShown=false;
   $('powerStatus').style.opacity=0;statusUntil=0;
@@ -412,19 +477,46 @@ function drawTree(x,y,r){
   ctx.fillStyle='#399653';ctx.beginPath();ctx.arc(x-r*.22,y-r*.52,r*.35,0,Math.PI*2);ctx.fill();
 }
 function drawPerson(p,isNoura){
-  const q=world(p),img=isNoura?avatarNoura:avatarSameh,height=figH(),width=height*(isNoura?.36:.34);
+  const now=performance.now(),q=world(p),img=isNoura?avatarNoura:avatarSameh;
+  const fx=fxNow(p),sc=sizeScale(fx),height=figH()*sc,width=height*(isNoura?.36:.34);
   const mine=(role==='host'&&!isNoura)||(role==='guest'&&isNoura);
-  const now=performance.now();
-  const fx=role==='guest'?p.fx:((p.slowUntil>now?1:0)+(p.speedUntil>now?2:0));
+  const lifting=liftAnimStart&&now<liftAnimStart+3000;
+  if(isNoura&&lifting)return;
   ctx.save();
   ctx.fillStyle='#0004';ctx.beginPath();ctx.ellipse(q.x,q.y+3,width*.34,8,0,0,Math.PI*2);ctx.fill();
-  if(img.complete&&img.naturalWidth>0){ctx.drawImage(img,q.x-width/2,q.y-height,width,height)}
-  else{ctx.fillStyle=isNoura?'#d94f91':'#2866c9';ctx.fillRect(q.x-15,q.y-55,30,48);ctx.fillStyle='#e7b995';ctx.beginPath();ctx.arc(q.x,q.y-67,14,0,Math.PI*2);ctx.fill()}
+  const rot=(fx&4)?now/90:0,sx=(lifting&&!isNoura)?Math.cos((now-liftAnimStart)/110):1;
+  ctx.save();ctx.translate(q.x,q.y-height/2);ctx.rotate(rot);ctx.scale(sx,1);
+  if(img.complete&&img.naturalWidth>0){ctx.drawImage(img,-width/2,-height/2,width,height)}
+  else{ctx.fillStyle=isNoura?'#d94f91':'#2866c9';ctx.fillRect(-width/2,-height/2,width,height)}
+  ctx.restore();
   ctx.font='bold 16px system-ui';ctx.textAlign='center';ctx.lineWidth=4;ctx.strokeStyle='#17332b';ctx.fillStyle='#fff';
   const label=(isNoura?'نورا':'سامح')+(mine?' (أنت)':''),ly=q.y-height-9;
   ctx.strokeText(label,q.x,ly);ctx.fillText(label,q.x,ly);
   if(mine){ctx.fillStyle='#ffdc70';ctx.font='14px system-ui';ctx.fillText('▼',q.x,ly-20)}
-  if(fx){ctx.font='20px system-ui';ctx.fillText((fx&1?'🐌':'')+(fx&2?'⚡':''),q.x,ly-(mine?40:22))}
+  const icons=(fx&1?'🐌':'')+(fx&2?'⚡':'')+(fx&4?'💫':'')+(fx&8?'⬆️':'')+(fx&16?'⬇️':'');
+  if(icons){ctx.font='20px system-ui';ctx.fillText(icons,q.x,ly-(mine?40:22))}
+  ctx.restore();
+}
+function drawLift(){
+  const now=performance.now(),t=(now-liftAnimStart)/3000,a=world(player),h=figH();
+  const bob=Math.sin(t*Math.PI*10)*5,sx=Math.cos((now-liftAnimStart)/110+1),hh=h*.82,ww=hh*.36;
+  ctx.save();ctx.translate(a.x,a.y-h*1.38+bob);ctx.scale(sx,1);
+  if(avatarNoura.complete&&avatarNoura.naturalWidth)ctx.drawImage(avatarNoura,-ww/2,-hh/2,ww,hh);
+  ctx.restore();
+  ctx.save();ctx.font='20px system-ui';ctx.textAlign='center';
+  for(let i=0;i<5;i++){const k=(t*2+i*.2)%1;ctx.globalAlpha=1-k;ctx.fillText(i%2?'💕':'💖',a.x+Math.sin(i*2+t*6)*50,a.y-h*1.5-k*70)}
+  ctx.restore();
+}
+function drawBubble(b){
+  const p=b.w===0?player:rival,q=world(p),h=figH()*sizeScale(fxNow(p));
+  ctx.save();ctx.font='bold 15px system-ui';
+  const m=ctx.measureText(b.text),tw=((m&&m.width)||90)+20,bh=28;
+  const x=Math.max(6,Math.min(W-tw-6,q.x-tw/2)),y=q.y-h-66,r=10;
+  ctx.fillStyle='#fff';ctx.strokeStyle='#223';ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+tw,y,x+tw,y+bh,r);ctx.arcTo(x+tw,y+bh,x,y+bh,r);ctx.arcTo(x,y+bh,x,y,r);ctx.arcTo(x,y,x+tw,y,r);ctx.closePath();ctx.fill();ctx.stroke();
+  const tx=Math.max(x+14,Math.min(x+tw-14,q.x));
+  ctx.beginPath();ctx.moveTo(tx-6,y+bh-1);ctx.lineTo(tx,y+bh+9);ctx.lineTo(tx+6,y+bh-1);ctx.closePath();ctx.fill();ctx.stroke();
+  ctx.fillStyle='#222';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(b.text,x+tw/2,y+bh/2);
   ctx.restore();
 }
 function draw(){
@@ -437,7 +529,15 @@ function draw(){
   coins.filter(c=>c.alive).forEach(c=>{
     const q=world(c);
     ctx.save();ctx.translate(q.x,q.y+Math.sin(elapsed*3+(c.phase||0))*3);
-    if(c.type==='magnet'||c.type==='trap'||c.type==='speed'||c.type==='wallet'){
+    if(c.type==='banana'){
+      ctx.font='30px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('🍌',0,0);
+    }else if(c.type==='potion'){
+      ctx.fillStyle='#8e44ad';ctx.beginPath();ctx.arc(0,0,18,0,Math.PI*2);ctx.fill();
+      ctx.font='bold 22px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('🧪',0,1);
+    }else if(c.type==='heart'){
+      const pul=1+Math.sin(elapsed*6)*.14;ctx.scale(pul,pul);ctx.shadowColor='#ff4f9a';ctx.shadowBlur=20;
+      ctx.font='36px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('💖',0,0);
+    }else if(c.type==='magnet'||c.type==='trap'||c.type==='speed'||c.type==='wallet'){
       ctx.fillStyle=c.type==='magnet'?'#287bd1':c.type==='trap'?'#bd3d4a':c.type==='wallet'?'#3b8a55':'#f2a900';
       ctx.beginPath();ctx.arc(0,0,18,0,Math.PI*2);ctx.fill();
       ctx.font='bold 22px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
@@ -471,12 +571,14 @@ function draw(){
     ctx.fillStyle=bubble;ctx.strokeStyle='#fff';ctx.lineWidth=4;ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.fill();ctx.stroke();
     ctx.shadowBlur=12;ctx.font='bold '+Math.max(24,r*.92)+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('💋',cx,cy);ctx.restore();
   }
+  if(liftAnimStart&&performance.now()<liftAnimStart+3000)drawLift();
+  if(bubbles.length){const tn=performance.now();bubbles=bubbles.filter(b=>tn<b.until);bubbles.forEach(drawBubble)}
   if(!running){ctx.fillStyle='#ffffff16';ctx.fillRect(0,0,W,H)}
 }
 
 /* ---------- واجهة الشاشة الأولى ---------- */
 function ui(title,desc,btns,opts){
-  opts=opts||{};
+  opts=opts||{};$('confetti').innerHTML='';
   $('title').textContent=title;$('desc').innerHTML=desc||'';
   const b=$('btns');b.innerHTML='';
   (btns||[]).forEach(x=>{const el=document.createElement('button');el.type='button';el.className='btn'+(x.alt?' alt':'');el.textContent=x.text;el.onclick=x.fn;b.appendChild(el)});
@@ -487,7 +589,7 @@ function ui(title,desc,btns,opts){
   $('overlay').classList.toggle('celebrate',!!opts.celebrate);
   $('overlay').style.display='flex';
 }
-function hideOverlay(){$('overlay').style.display='none'}
+function hideOverlay(){$('overlay').style.display='none';$('confetti').innerHTML=''}
 function setNet(txt){const el=$('net');if(txt){el.textContent=txt;el.style.display='block'}else el.style.display='none'}
 
 function menu(){
@@ -649,6 +751,10 @@ function onGuestMsg(m){
   }else if(m.t==='start'){
     running=true;elapsed=0;hideOverlay();$('timerBox').classList.remove('urgent');
     $('powerStatus').style.opacity=0;requestWake();setEvt(0);startMusic();playSfx('start');
+  }else if(m.t==='say'){
+    addBubble(m.w,m.x);
+  }else if(m.t==='lift'){
+    liftAnimStart=performance.now();
   }else if(m.t==='sx'){
     playSfx(m.k);
   }else if(m.t==='pw'){
@@ -661,7 +767,7 @@ function onGuestMsg(m){
 }
 function buildState(){
   const r=v=>Math.round(v*100)/100,now=performance.now();
-  const fx=p=>(p.slowUntil>now?1:0)+(p.speedUntil>now?2:0);
+  const fx=p=>fxHost(p,now);
   return {t:'st',e:r(elapsed),r:running?1:0,
     a:[r(player.x),r(player.z),player.score,fx(player)],
     b:[r(rival.x),r(rival.z),rival.score,fx(rival)],
@@ -690,11 +796,12 @@ function showFinish(s,n,w){
   const desc='🎊 مبروك! 🎊<br>سامح: <b>'+s+'</b> جنيه<br>نورا: <b>'+n+'</b> جنيه<br>'
     +'<strong style="color:#ffdc70;font-size:18px">الفارق: '+Math.abs(s-n)+' جنيه</strong><br>'
     +'<strong style="color:#ffdc70;font-size:22px">الفائز: '+winner+'</strong><br>👏👏👏<br><br>'
-    +'<span style="font-size:34px">🏆 🕺🏻　🥺🪙</span><br>'
+    +stageHTML(s,n)
     +'<b style="color:#ffdc70">الفائز يحتفل… والخاسر قاعد جنبه مفلس وبيحقد 😂</b>'
     +(tally(w)?'<br><br>'+tally(w):'');
   if(role==='host')ui(title,desc,[{text:'جولة جديدة',fn:startGame}],{celebrate:true});
   else ui(title,desc,[],{celebrate:true,note:'مستني سامح يبدأ جولة جديدة…'});
+  confetti();
 }
 
 /* ---------- منع نوم الشاشة ---------- */
@@ -741,6 +848,8 @@ function hostStep(dt,now){
   const secLeft=Math.ceil(ROUND-elapsed);
   if(secLeft<=10&&secLeft>0&&secLeft!==lastTick){lastTick=secLeft;sound('tick',2)}
   if(elapsed>=nextSpecialAt)spawnSpecial();
+  if(!heartDone&&elapsed>=heartAt){heartDone=true;spawnHeart()}
+  coins.forEach(c=>{if(c.type==='heart'&&c.alive&&elapsed>=c.expireAt)c.alive=false});
   if(evType&&elapsed>=evUntil){evType=null;showPower('✅ انتهى التحدي');}
   else if(!evType&&elapsed>=nextEventAt&&elapsed<54)startEvent();
   setEvt(evType?[evType,Math.max(0,Math.ceil(evUntil-elapsed))]:0);
