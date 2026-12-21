@@ -37,6 +37,8 @@ h1{margin:0;color:#ffdc70;font-size:29px}p{line-height:1.8;color:#f0f4f3}
 #snd{position:absolute;z-index:11;right:12px;bottom:calc(40px + env(safe-area-inset-bottom,0px));width:46px;height:46px;border-radius:50%;border:2px solid #ffffffb0;background:#143347df;color:#fff;font-size:20px;padding:0;touch-action:manipulation}
 #mic{position:absolute;z-index:11;right:12px;bottom:calc(96px + env(safe-area-inset-bottom,0px));width:46px;height:46px;border-radius:50%;border:2px solid #ffffffb0;background:#143347df;color:#fff;font-size:20px;padding:0;touch-action:manipulation;opacity:.75}
 #mic.live{border-color:#5dff8a;box-shadow:0 0 14px #5dff8a;opacity:1}
+#atk{position:absolute;z-index:11;left:12px;bottom:calc(40px + env(safe-area-inset-bottom,0px));width:64px;height:64px;border-radius:50%;border:3px solid #ff8a5c;background:#5b1d1de6;color:#fff;font-size:30px;padding:0;touch-action:manipulation;display:none;box-shadow:0 0 18px #ff8a5c;animation:atkPulse .6s ease-in-out infinite alternate}
+@keyframes atkPulse{from{transform:scale(1)}to{transform:scale(1.1)}}
 #evt{position:absolute;z-index:3;top:calc(64px + env(safe-area-inset-top,0px));right:8px;background:#7a3b00e0;color:#ffe9a6;border:2px solid #ffdc70;border-radius:14px;padding:4px 10px;font-size:13px;font-weight:800;pointer-events:none;display:none}
 #confetti{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 .conf{position:absolute;top:-30px;font-size:22px;animation:confFall linear infinite}
@@ -53,7 +55,7 @@ h1{margin:0;color:#ffdc70;font-size:29px}p{line-height:1.8;color:#f0f4f3}
 <body>
 <canvas id="game"></canvas>
 <div id="hud"><div class="box">سامح: <b id="s">0</b> جنيه<br>نورا: <b id="n">0</b> جنيه</div><div class="box" id="timerBox">الوقت: <b id="t">60</b><br>المتبقي: <b id="left">0</b></div></div>
-<div id="net"></div><div id="evt"></div><button id="snd" type="button">🔊</button><button id="mic" type="button">🎤</button>
+<div id="net"></div><div id="evt"></div><button id="snd" type="button">🔊</button><button id="mic" type="button">🎤</button><button id="atk" type="button">🔨</button>
 <div id="joy"><span id="you"></span><div id="knob"></div></div>
 <div id="powerStatus"></div>
 <div id="overlay"><div id="confetti"></div><div class="card">
@@ -152,6 +154,9 @@ function playSfx(k){
     case 'banana':tone(900,.45,'sawtooth',.09,0,120);break;
     case 'potion':tone(250,.35,'sine',.12,0,900);tone(900,.2,'triangle',.1,.35,500);break;
     case 'heart':arp([659,784,988,1319],.12,'sine',.15,.3);break;
+    case 'hammer':arp([392,523,659],.07,'square',.09,.12);break;
+    case 'bonk':tone(220,.2,'square',.16,0,60);tone(90,.25,'sine',.2,.05);break;
+    case 'whoosh':tone(1300,.16,'sawtooth',.05,0,300);break;
     case 'tick':tone(880,.06,'square',.06);break;
     case 'event':arp([392,523,392,659,784],.09,'square',.07,.14);break;
     case 'start':arp([523,659,784,1047],.1,'triangle',.14,.2);break;
@@ -230,6 +235,7 @@ async function toggleMic(){
   flash('🎤 المايك شغال — الأحسن تستخدموا سماعات');
 }
 $('mic').addEventListener('click',toggleMic);
+$('atk').addEventListener('click',()=>{unlockAudio();if(role==='guest')send({t:'atk'});else if(role==='host')doSwing(player)});
 updateMicUi();
 
 /* ---------- عداد الانتصارات ---------- */
@@ -272,7 +278,7 @@ function startEvent(){
 const LOSS=['يا خسارة! 😭','ده كان ليا! 😤','لااا 😱','ظلم! 😭','مين عمل كده؟! 😡','يا ساتر! 🙈'];
 const pick=a=>a[Math.floor(Math.random()*a.length)];
 let bubbles=[],liftAnimStart=0,heartDone=false,heartAt=22;
-function fxHost(p,now){return (p.slowUntil>now?1:0)+(p.speedUntil>now?2:0)+(p.slipUntil>now?4:0)+(p.sizeUntil>now?(p.sizeMode==='giant'?8:16):0)}
+function fxHost(p,now){return (p.slowUntil>now?1:0)+(p.speedUntil>now?2:0)+(p.slipUntil>now?4:0)+(p.sizeUntil>now?(p.sizeMode==='giant'?8:16):0)+(p.weaponUntil>now?32:0)+(p.injuredUntil>now?64:0)+(p.knockUntil>now?128:0)}
 function sizeScale(fx){return fx&8?1.5:fx&16?.65:1}
 function fxNow(p){return role==='guest'?(p.fx||0):fxHost(p,performance.now())}
 function addBubble(w,text){bubbles=bubbles.filter(b=>b.w!==w);bubbles.push({w,text,until:performance.now()+1900})}
@@ -303,6 +309,57 @@ function confetti(){
   $('confetti').innerHTML=h;
 }
 
+
+/* ---------- المطرقة 🔨 ---------- */
+let swings=[null,null],bonk=null,weaponDone=false,weaponAt=12,atkShown=false;
+function addSwing(w,h){
+  const n=performance.now();
+  swings[w]={start:n,hit:h};
+  if(h)bonk={w:1-w,until:n+1100};
+}
+function spawnHammer(){
+  const pos=findCoinSpot(2.3);
+  coins.push({x:pos.x,z:pos.z,value:0,alive:true,phase:0,type:'hammer'});
+  showPower('🔨 ظهرت مطرقة! اللي ياخدها يضرب التاني',true);sound('hammer',2);hud();
+}
+function doSwing(p){
+  const now=performance.now();
+  if(!running||p.weaponUntil<=now||now<(p.swingCd||0)||now<kissUntil)return;
+  p.swingCd=now+700;
+  const opp=p===player?rival:player,w=p===player?0:1;
+  const a=world(p),b=world(opp),reach=figH()*.8;
+  const near=Math.hypot(a.x-b.x,(a.y-b.y)*1.3)<reach;
+  if(near&&!(opp.injuredUntil>now)&&!(opp.knockUntil>now)){
+    p.weaponUntil=0;
+    opp.injuredUntil=now+4000;opp.knockUntil=now+1200;
+    opp.score-=200;p.score+=200;
+    addSwing(w,1);send({t:'sw',w,h:1});sound('bonk',2);
+    say(opp,pick(['آآآه! 🤕','ضربتني؟! 😵','وقعت! 😭','ليه كده؟! 😤']));
+    showPower((p===player?'سامح':'نورا')+' ضرب '+(opp===player?'سامح':'نورا')+' بالمطرقة! 🔨 مصاب 4 ثواني',true);
+  }else{
+    addSwing(w,0);send({t:'sw',w,h:0});sound('whoosh',2);
+  }
+}
+function drawSwings(){
+  const now=performance.now();
+  for(let w=0;w<2;w++){
+    const sw=swings[w];if(!sw||now>sw.start+380)continue;
+    const p=w===0?player:rival,o=w===0?rival:player,q=world(p),h=figH()*sizeScale(fxNow(p));
+    const dir=(o.x>=p.x)?1:-1,t=(now-sw.start)/380;
+    ctx.save();ctx.translate(q.x+dir*26,q.y-h*.55);ctx.scale(dir,1);ctx.rotate(-1.3+2.6*t);
+    ctx.font='44px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('🔨',0,-18);
+    ctx.restore();
+  }
+  if(bonk){
+    if(now>=bonk.until){bonk=null;return}
+    const v=bonk.w===0?player:rival,q=world(v),h=figH()*sizeScale(fxNow(v)),k=1-(bonk.until-now)/1100;
+    ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold '+(26+Math.sin(k*9)*4)+'px system-ui';
+    ctx.lineWidth=5;ctx.strokeStyle='#7a1c1c';ctx.fillStyle='#ffe45c';
+    const txt='💥 بووونك!',y=q.y-h-92-k*24;
+    ctx.strokeText(txt,q.x,y);ctx.fillText(txt,q.x,y);ctx.restore();
+  }
+}
+
 /* ---------- الفلوس ---------- */
 function findCoinSpot(minGap=1.9){
   for(let attempt=0;attempt<100;attempt++){
@@ -319,8 +376,10 @@ function spawn(){
   for(let i=0;i<3;i++){const pos=findCoinSpot(2.1);coins.push({x:pos.x,z:pos.z,value:600,chest:true,alive:true,phase:0})}
 }
 function spawnSpecial(){
-  let pool=['chest','trap','speed','gold','wallet','banana','banana','potion'];if(magnetSpawned<4)pool.push('magnet');
-  const type=pool[Math.floor(Math.random()*pool.length)],pos=findCoinSpot(2.2);
+  let pool=['chest','trap','speed','gold','wallet','banana','banana','potion','hammer'];if(magnetSpawned<4)pool.push('magnet');
+  let type=pool[Math.floor(Math.random()*pool.length)];
+  if(type==='hammer'&&coins.some(c=>c.alive&&c.type==='hammer'))type='chest';
+  const pos=findCoinSpot(2.2);
   if(type==='magnet')magnetSpawned++;
   coins.push({x:pos.x,z:pos.z,value:type==='gold'?2000:type==='wallet'?1000:0,alive:true,phase:Math.random()*7,type,chest:type==='chest'});
   nextSpecialAt=elapsed+7+Math.random()*8;hud();
@@ -330,12 +389,13 @@ function reset(){
   $('timerBox').classList.remove('urgent');
   evType=null;evUntil=0;nextEventAt=14;lastEvent='';lastTick=99;setEvt(0);
   bubbles=[];liftAnimStart=0;heartDone=false;heartAt=20+Math.random()*8;
+  swings=[null,null];bonk=null;weaponDone=false;weaponAt=10+Math.random()*8;
   nextSpecialAt=8;magnetSpawned=0;kissUntil=0;kissCooldownUntil=0;kissMessage='';kissAnimStart=0;kissMessageShown=false;
   $('powerStatus').style.opacity=0;
   lastInputS=performance.now();lastInputN=performance.now();
   joy.x=joy.y=0;joyN.x=joyN.y=0;
-  player.x=player.tx=-2;player.z=player.tz=0;player.score=0;player.slowUntil=0;player.speedUntil=0;player.slipUntil=0;player.sizeUntil=0;player.fx=0;
-  rival.x=rival.tx=2;rival.z=rival.tz=0;rival.score=0;rival.slowUntil=0;rival.speedUntil=0;rival.slipUntil=0;rival.sizeUntil=0;rival.fx=0;
+  player.x=player.tx=-2;player.z=player.tz=0;player.score=0;player.slowUntil=0;player.speedUntil=0;player.slipUntil=0;player.sizeUntil=0;player.weaponUntil=0;player.injuredUntil=0;player.knockUntil=0;player.swingCd=0;player.fx=0;
+  rival.x=rival.tx=2;rival.z=rival.tz=0;rival.score=0;rival.slowUntil=0;rival.speedUntil=0;rival.slipUntil=0;rival.sizeUntil=0;rival.weaponUntil=0;rival.injuredUntil=0;rival.knockUntil=0;rival.swingCd=0;rival.fx=0;
   spawn();hud();
 }
 function hud(){
@@ -354,11 +414,12 @@ function showPower(msg,kiss,fromNet){
 /* ---------- الحركة ---------- */
 function move(p,dx,dz,speed,dt){
   const now=performance.now();
-  if(p.slipUntil>now)return;
+  if(p.slipUntil>now||p.knockUntil>now)return;
   if(p.slowUntil>now)speed*=.48;
   if(p.speedUntil>now)speed*=1.8;
   if(evType==='fast')speed*=1.5;
   if(p.sizeUntil>now)speed*=(p.sizeMode==='giant'?.9:1.35);
+  if(p.injuredUntil>now)speed*=.35;
   const len=Math.hypot(dx,dz);
   if(len>.08){dx/=Math.max(1,len);dz/=Math.max(1,len);p.x+=dx*speed*dt;p.z+=dz*speed*dt}
   const r=Math.hypot(p.x,p.z);
@@ -371,8 +432,8 @@ function autoMove(p,dt,speed){
 }
 function ai(dt){
   const now=performance.now();
-  if(now-lastInputS>5000)autoMove(player,dt,4.5);
-  if(now-lastInputN>5000)autoMove(rival,dt,4.2);
+  if(now-lastInputS>5000){autoMove(player,dt,4.5);if(player.weaponUntil>now)doSwing(player)}
+  if(now-lastInputN>5000){autoMove(rival,dt,4.2);if(rival.weaponUntil>now)doSwing(rival)}
 }
 
 /* ---------- المغناطيس ---------- */
@@ -425,7 +486,7 @@ function collect(p){
     }
     c.alive=false;
     const sk=(c.chest||c.type==='chest')?'chest':(c.type||'coin');
-    sound(['chest','gold','magnet','speed','wallet','trap','banana','potion'].includes(sk)?sk:'coin',sk==='coin'||sk==='bill'?(p===player?0:1):2);
+    sound(['chest','gold','magnet','speed','wallet','trap','banana','potion','hammer'].includes(sk)?sk:'coin',sk==='coin'||sk==='bill'?(p===player?0:1):2);
     let value=c.value||0,msg='';
     if(c.chest||c.type==='chest'){value=[400,600,800,1000,1400][Math.floor(Math.random()*5)];msg='🎁 صندوق الحظ: +'+value+' جنيه'}
     else if(c.type==='gold'){value=2000;msg='🌟 الورقة الذهبية +2000 جنيه';if(Math.random()<.5)say(p,'غنيت! 🤑')}
@@ -434,6 +495,7 @@ function collect(p){
     else if(c.type==='wallet'){value=1000;msg='👛 محفظة مليانة! +1000 جنيه'}
     else if(c.type==='trap'){const other=p===player?rival:player;other.slowUntil=now+3500;msg='🪤 فخ! المنافس بطيء لمدة 3.5 ثانية';say(other,'الحقني! 🐌')}
     else if(c.type==='banana'){p.slipUntil=now+1500;value=-150;msg='🍌 داس على قشرة موز واتزحلق! -150';say(p,pick(LOSS))}
+    else if(c.type==='hammer'){p.weaponUntil=now+10000;msg='🔨 مطرقة! قرّب من التاني وادوس زرار الضرب (10 ثواني)'}
     else if(c.type==='potion'){p.sizeMode=Math.random()<.5?'giant':'tiny';p.sizeUntil=now+7000;msg=p.sizeMode==='giant'?'🧪 بقى عملاق لمدة 7 ثواني!':'🧪 بقى صغير وسريع لمدة 7 ثواني!'}
     else{value=c.value||200;msg=''}
     p.score+=value*(value>0&&evType==='double'?2:1);
@@ -484,8 +546,8 @@ function drawPerson(p,isNoura){
   if(isNoura&&lifting)return;
   ctx.save();
   ctx.fillStyle='#0004';ctx.beginPath();ctx.ellipse(q.x,q.y+3,width*.34,8,0,0,Math.PI*2);ctx.fill();
-  const rot=(fx&4)?now/90:0,sx=(lifting&&!isNoura)?Math.cos((now-liftAnimStart)/110):1;
-  ctx.save();ctx.translate(q.x,q.y-height/2);ctx.rotate(rot);ctx.scale(sx,1);
+  const rot=(fx&4)?now/90:((fx&128)?Math.PI/2:0),sx=(lifting&&!isNoura)?Math.cos((now-liftAnimStart)/110):1;
+  ctx.save();ctx.translate(q.x,q.y-((fx&128)?width*.55:height/2));ctx.rotate(rot);ctx.scale(sx,1);
   if(img.complete&&img.naturalWidth>0){ctx.drawImage(img,-width/2,-height/2,width,height)}
   else{ctx.fillStyle=isNoura?'#d94f91':'#2866c9';ctx.fillRect(-width/2,-height/2,width,height)}
   ctx.restore();
@@ -493,7 +555,7 @@ function drawPerson(p,isNoura){
   const label=(isNoura?'نورا':'سامح')+(mine?' (أنت)':''),ly=q.y-height-9;
   ctx.strokeText(label,q.x,ly);ctx.fillText(label,q.x,ly);
   if(mine){ctx.fillStyle='#ffdc70';ctx.font='14px system-ui';ctx.fillText('▼',q.x,ly-20)}
-  const icons=(fx&1?'🐌':'')+(fx&2?'⚡':'')+(fx&4?'💫':'')+(fx&8?'⬆️':'')+(fx&16?'⬇️':'');
+  const icons=(fx&1?'🐌':'')+(fx&2?'⚡':'')+(fx&4?'💫':'')+(fx&8?'⬆️':'')+(fx&16?'⬇️':'')+(fx&32?'🔨':'')+(fx&128?'😵':(fx&64?'🤕':''));
   if(icons){ctx.font='20px system-ui';ctx.fillText(icons,q.x,ly-(mine?40:22))}
   ctx.restore();
 }
@@ -529,7 +591,9 @@ function draw(){
   coins.filter(c=>c.alive).forEach(c=>{
     const q=world(c);
     ctx.save();ctx.translate(q.x,q.y+Math.sin(elapsed*3+(c.phase||0))*3);
-    if(c.type==='banana'){
+    if(c.type==='hammer'){
+      ctx.shadowColor='#ff8a5c';ctx.shadowBlur=18;ctx.font='34px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('🔨',0,0);
+    }else if(c.type==='banana'){
       ctx.font='30px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('🍌',0,0);
     }else if(c.type==='potion'){
       ctx.fillStyle='#8e44ad';ctx.beginPath();ctx.arc(0,0,18,0,Math.PI*2);ctx.fill();
@@ -572,6 +636,7 @@ function draw(){
     ctx.shadowBlur=12;ctx.font='bold '+Math.max(24,r*.92)+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('💋',cx,cy);ctx.restore();
   }
   if(liftAnimStart&&performance.now()<liftAnimStart+3000)drawLift();
+  drawSwings();
   if(bubbles.length){const tn=performance.now();bubbles=bubbles.filter(b=>tn<b.until);bubbles.forEach(drawBubble)}
   if(!running){ctx.fillStyle='#ffffff16';ctx.fillRect(0,0,W,H)}
 }
@@ -730,6 +795,7 @@ function wireConn(c){
 /* ---------- الرسائل ---------- */
 function clamp1(v){v=+v||0;return v>1?1:v<-1?-1:v}
 function onHostMsg(m){
+  if(m.t==='atk'){doSwing(rival);return}
   if(m.t!=='in')return;
   let x=clamp1(m.x),y=clamp1(m.y);const l=Math.hypot(x,y);if(l>1){x/=l;y/=l}
   joyN.x=x;joyN.y=y;joyN.active=!!m.a;lastMsgN=performance.now();
@@ -753,6 +819,8 @@ function onGuestMsg(m){
     $('powerStatus').style.opacity=0;requestWake();setEvt(0);startMusic();playSfx('start');
   }else if(m.t==='say'){
     addBubble(m.w,m.x);
+  }else if(m.t==='sw'){
+    addSwing(m.w,m.h);
   }else if(m.t==='lift'){
     liftAnimStart=performance.now();
   }else if(m.t==='sx'){
@@ -849,6 +917,7 @@ function hostStep(dt,now){
   if(secLeft<=10&&secLeft>0&&secLeft!==lastTick){lastTick=secLeft;sound('tick',2)}
   if(elapsed>=nextSpecialAt)spawnSpecial();
   if(!heartDone&&elapsed>=heartAt){heartDone=true;spawnHeart()}
+  if(!weaponDone&&elapsed>=weaponAt){weaponDone=true;spawnHammer()}
   coins.forEach(c=>{if(c.type==='heart'&&c.alive&&elapsed>=c.expireAt)c.alive=false});
   if(evType&&elapsed>=evUntil){evType=null;showPower('✅ انتهى التحدي');}
   else if(!evType&&elapsed>=nextEventAt&&elapsed<54)startEvent();
@@ -883,6 +952,8 @@ function frame(now){
     guestStep(dt);
   }
   if(performance.now()>statusUntil)$('powerStatus').style.opacity=0;
+  const mineP=role==='guest'?rival:player,showAtk=!!(running&&role&&(fxNow(mineP)&32));
+  if(showAtk!==atkShown){atkShown=showAtk;$('atk').style.display=showAtk?'block':'none'}
   draw();
 }
 
